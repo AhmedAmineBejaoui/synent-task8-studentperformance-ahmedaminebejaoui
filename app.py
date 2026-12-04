@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 MODEL_FILE = Path(__file__).with_name("student_model_v1.pkl")
+REQUIRED_ARTIFACT_KEYS = {"model", "features", "residual_quantiles_10_90"}
 
 TEST_RMSE = 1.204
 TEST_R2 = 0.851
@@ -27,7 +28,22 @@ TYPICAL = {
 
 @st.cache_resource
 def load_artifact():
-    return joblib.load(MODEL_FILE)
+    if not MODEL_FILE.is_file():
+        raise FileNotFoundError(
+            f"Model artifact not found: {MODEL_FILE.name}. "
+            "Run the training notebook to regenerate it."
+        )
+
+    artifact = joblib.load(MODEL_FILE)
+    if not isinstance(artifact, dict):
+        raise ValueError("Model artifact must be a dictionary.")
+
+    missing_keys = REQUIRED_ARTIFACT_KEYS - artifact.keys()
+    if missing_keys:
+        missing = ", ".join(sorted(missing_keys))
+        raise ValueError(f"Model artifact is missing required keys: {missing}.")
+
+    return artifact
 
 
 st.set_page_config(page_title="Student Grade Prediction", layout="centered")
@@ -37,7 +53,12 @@ st.write(
     f"Model: Random Forest (test RMSE {TEST_RMSE}, R² {TEST_R2})."
 )
 
-artifact = load_artifact()
+try:
+    artifact = load_artifact()
+except (FileNotFoundError, ValueError, OSError) as error:
+    st.error(f"Unable to load the prediction model. {error}")
+    st.stop()
+
 model = artifact["model"]
 features = artifact["features"]
 q_low, q_high = artifact["residual_quantiles_10_90"]
